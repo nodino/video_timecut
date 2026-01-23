@@ -5,6 +5,10 @@
 # - FFmpeg (must be installed and available in PATH)
 # - FFprobe (usually comes with FFmpeg)
 #
+# Optional dependencies (for enhanced features):
+# - tkinterdnd2 (for drag & drop support in V6)
+#   Install: pip install tkinterdnd2
+#
 # To install FFmpeg:
 # Windows: Download from https://ffmpeg.org/download.html
 # Linux: sudo apt-get install ffmpeg
