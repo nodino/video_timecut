@@ -41,10 +41,10 @@ Gère l'interface graphique Tkinter et l'orchestration des processus.
   3. **Threading** : Le traitement est lancé dans un thread daemon pour garder l'interface réactive.
 
 - **Sortie et Nommage** :
-  - Crée un dossier `Rushes_AutoCut_Tags`.
-  - Nomme les fichiers selon le pattern : `clip_{Index}_{TagSanitized}.mp4`.
-    - `TagSanitized` : Le texte de la colonne sélection, nettoyé (uniquement alphanumérique).
-    - Exemple : `clip_001_Intro.mp4`, `clip_002_Interview_Paul.mp4`.
+  - **Dossier** : Défini par l'utilisateur ou auto-généré (`Rushes_AutoCut_Exports`).
+  - **Nommage** : `[Préfixe_]clip_{Index}_{TagSanitized}.mp4`.
+    - `Préfixe` : Optionnel, défini dans l'UI.
+    - `TagSanitized` : Nettoyé (alphanumérique).
 
 ### 2.4 Commandes FFmpeg
 L'export utilise le mode "Stream Copy" pour une rapidité maximale et aucune perte de qualité.

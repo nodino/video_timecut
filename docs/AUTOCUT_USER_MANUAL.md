@@ -51,9 +51,13 @@ Ayez votre fichier source prêt (ex: `Interview.mp4`).
 1. **Sources** :
    - Sélectionnez votre Vidéo et votre CSV.
 
-2. **Paramètres** :
-   - **Padding** : Ajoute un peu de temps (ex: 1.5 sec) avant et après chaque coupe pour éviter de couper la parole trop sec.
-   - *(Note : La "Tolérance de Fusion" a disparu, remplacée par la logique intelligente des Noms)*.
+2. **Destination & Nommage** (Nouveau v8) :
+   - **Dossier Sortie** : Choisissez où sauvegarder les fichiers. *Laisser vide = Création automatique d'un dossier à côté de la vidéo.*
+   - **Préfixe** : Texte ajouté au début de chaque fichier (ex: `MonProjet_`).
+     - Résultat : `MonProjet_clip_001_Intro.mp4`.
+
+3. **Réglages** :
+   - **Padding** : Ajoute un peu de temps (ex: 1.5 sec) avant et après chaque coupe.
 
 3. **Lancer** :
    - Cliquez sur **LANCER LE DÉCOUPAGE**.

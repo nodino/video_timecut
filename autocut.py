@@ -36,7 +36,8 @@ class AutoCutLogic:
 
     @staticmethod
     def sanitize_filename(name):
-        """Nettoie le tag pour qu'il soit un nom de fichier valide"""
+        """Nettoie le texte pour qu'il soit un nom de fichier valide"""
+        if not name: return ""
         # Garde seulement lettres, chiffres, tirets et underscores
         return re.sub(r'[^a-zA-Z0-9_\-]', '_', str(name))
 
@@ -44,59 +45,42 @@ class AutoCutLogic:
     def extract_blocks_by_tag(df, col_sel, col_start, col_end):
         """
         LOGIQUE "TAG-SENSITIVE" :
-        - Groupe les lignes tant que le texte dans 'Selection' est IDENTIQUE.
-        - Si le texte change (ex: de 'Intro' à 'Partie1'), on coupe.
-        - Si le texte devient vide, on arrête le clip.
+        Groupe les lignes tant que le texte dans 'Selection' est IDENTIQUE.
         """
         blocks = []
-        
         current_tag = None
         current_start = None
         current_end = None
         
         for index, row in df.iterrows():
-            # Récupération du tag (ex: "PRES", "INT")
             val = row[col_sel]
-            
-            # Est-ce une ligne valide ? (Non vide)
             has_content = pd.notna(val) and str(val).strip() != ""
             
             if has_content:
-                tag = str(val).strip() # Le nom du tag actuel
+                tag = str(val).strip()
                 t_start = AutoCutLogic.timecode_to_seconds(row[col_start])
                 t_end = AutoCutLogic.timecode_to_seconds(row[col_end])
                 
-                if t_start < 0 or t_end < 0: continue # Skip erreurs
+                if t_start < 0 or t_end < 0: continue
 
                 if current_tag is None:
-                    # DÉBUT d'un nouveau bloc (on venait du vide)
                     current_tag = tag
                     current_start = t_start
                     current_end = t_end
-                
                 elif tag == current_tag:
-                    # MÊME TAG : On prolonge le clip actuel
                     current_end = max(current_end, t_end)
-                
                 else:
-                    # CHANGEMENT DE TAG (ex: on passe de "PRES" à "INT")
-                    # 1. On sauvegarde le clip précédent
                     blocks.append((current_start, current_end, current_tag))
-                    
-                    # 2. On démarre le nouveau clip immédiatement
                     current_tag = tag
                     current_start = t_start
                     current_end = t_end
-            
             else:
-                # LIGNE VIDE : Fin du clip en cours (s'il y en avait un)
                 if current_tag is not None:
                     blocks.append((current_start, current_end, current_tag))
                     current_tag = None
                     current_start = None
                     current_end = None
         
-        # Enregistrement du dernier bloc si le fichier finit sur une sélection
         if current_tag is not None:
             blocks.append((current_start, current_end, current_tag))
             
@@ -105,65 +89,88 @@ class AutoCutLogic:
 class AutoCutApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("AutoCut v7 - Mode Identifiant")
-        self.root.geometry("650x600")
+        self.root.title("AutoCut v8 - Custom & Prefix")
+        self.root.geometry("680x750") # Fenêtre un peu plus haute
         self.root.resizable(False, False)
-        self.bg_color = "#f0f2f5"
+        self.bg_color = "#f4f6f7"
         self.root.configure(bg=self.bg_color)
         
+        # Variables
         self.video_path = tk.StringVar()
         self.csv_path = tk.StringVar()
+        self.output_folder = tk.StringVar() # Nouvelle variable dossier
+        self.prefix_var = tk.StringVar()    # Nouvelle variable préfixe
         self.padding_var = tk.DoubleVar(value=DEFAULT_PADDING)
 
         self._build_interface()
 
     def _build_interface(self):
         # Header
-        header = tk.Frame(self.root, bg="#8e44ad", height=80)
+        header = tk.Frame(self.root, bg="#2980b9", height=80)
         header.pack(fill="x")
-        tk.Label(header, text="AutoCut Pro : Par Identifiant", font=("Arial", 18, "bold"), fg="white", bg="#8e44ad").pack(pady=20)
+        tk.Label(header, text="AutoCut Pro : Complet", font=("Arial", 20, "bold"), fg="white", bg="#2980b9").pack(pady=20)
 
-        main_frame = tk.Frame(self.root, bg=self.bg_color, padx=20, pady=20)
+        main_frame = tk.Frame(self.root, bg=self.bg_color, padx=20, pady=10)
         main_frame.pack(fill="both", expand=True)
 
-        # 1. Sources
+        # 1. SOURCES
         self._create_section(main_frame, "1. Fichiers Sources")
-        self._create_file_input(main_frame, "Vidéo :", self.video_path, "*.mp4 *.mov *.mkv")
-        self._create_file_input(main_frame, "CSV Excel :", self.csv_path, "*.csv")
+        self._create_file_input(main_frame, "Vidéo :", self.video_path, "*.mp4 *.mov *.mkv", is_folder=False)
+        self._create_file_input(main_frame, "CSV Excel :", self.csv_path, "*.csv", is_folder=False)
 
-        # 2. Réglages
-        self._create_section(main_frame, "2. Réglages")
+        # 2. SORTIE ET NOMMAGE (NOUVEAU)
+        self._create_section(main_frame, "2. Destination & Nommage")
+        
+        # Dossier de sortie
+        self._create_file_input(main_frame, "Dossier Sortie :", self.output_folder, "", is_folder=True)
+        tk.Label(main_frame, text="(Laisser vide pour créer un dossier à côté de la vidéo)", 
+                 font=("Arial", 8, "italic"), bg=self.bg_color, fg="gray").pack(anchor="e", padx=5)
+
+        # Préfixe
+        f_pref = tk.Frame(main_frame, bg="white", borderwidth=1, relief="solid")
+        f_pref.pack(fill="x", pady=5)
+        tk.Label(f_pref, text="Préfixe (Nom) :", width=15, anchor="e", bg="#ecf0f1").pack(side="left", fill="y")
+        tk.Entry(f_pref, textvariable=self.prefix_var, relief="flat", bg="white").pack(side="left", fill="x", expand=True, padx=5)
+        tk.Label(f_pref, text="_clip_001_TAG.mp4", fg="gray", bg="white").pack(side="right", padx=10)
+
+        # 3. RÉGLAGES
+        self._create_section(main_frame, "3. Réglages Techniques")
         f_pad = tk.Frame(main_frame, bg=self.bg_color)
         f_pad.pack(fill="x", pady=5)
-        tk.Label(f_pad, text="Padding (Poignées) :", width=18, anchor="w", bg=self.bg_color).pack(side="left")
+        tk.Label(f_pad, text="Padding (Poignées) :", width=18, anchor="w", bg=self.bg_color, font=("Arial", 10, "bold")).pack(side="left")
         tk.Spinbox(f_pad, from_=0.0, to=10.0, increment=0.1, textvariable=self.padding_var, width=6).pack(side="left")
         tk.Label(f_pad, text="sec (avant/après)", fg="gray", bg=self.bg_color).pack(side="left", padx=10)
-        
-        tk.Label(main_frame, text="ℹ️ Une coupe sera créée à chaque changement de nom dans la colonne Selection.", 
-                 fg="#7f8c8d", bg=self.bg_color, font=("Arial", 9, "italic")).pack(pady=5)
 
-        # 3. Action
+        # 4. ACTION
         self.btn_run = tk.Button(main_frame, text="LANCER LE DÉCOUPAGE", bg="#27ae60", fg="white", 
                         font=("Arial", 12, "bold"), height=2, command=self.start_thread)
         self.btn_run.pack(fill="x", pady=20)
 
-        # 4. Logs
-        self.log_area = scrolledtext.ScrolledText(main_frame, height=10, state='disabled', font=("Consolas", 9))
+        # LOGS
+        self.log_area = scrolledtext.ScrolledText(main_frame, height=8, state='disabled', font=("Consolas", 9))
         self.log_area.pack(fill="both", expand=True)
 
     def _create_section(self, parent, title):
-        tk.Label(parent, text=title, font=("Arial", 11, "bold"), fg="#2c3e50", bg=self.bg_color, anchor="w").pack(fill="x", pady=(5, 2))
+        tk.Label(parent, text=title, font=("Arial", 11, "bold"), fg="#2c3e50", bg=self.bg_color, anchor="w").pack(fill="x", pady=(15, 5))
 
-    def _create_file_input(self, parent, label, var, types):
+    def _create_file_input(self, parent, label, var, types, is_folder=False):
         f = tk.Frame(parent, bg="white", borderwidth=1, relief="solid")
         f.pack(fill="x", pady=3)
-        tk.Label(f, text=label, width=12, anchor="e", bg="#ecf0f1").pack(side="left", fill="y")
+        tk.Label(f, text=label, width=15, anchor="e", bg="#ecf0f1").pack(side="left", fill="y")
         tk.Entry(f, textvariable=var, relief="flat").pack(side="left", fill="x", expand=True, padx=5)
-        tk.Button(f, text="📂", command=lambda: self._browse(var, types), relief="flat", bg="#bdc3c7", width=3).pack(side="right")
+        
+        cmd = lambda: self._browse_folder(var) if is_folder else self._browse_file(var, types)
+        icon = "📁" if is_folder else "📄"
+        
+        tk.Button(f, text=icon, command=cmd, relief="flat", bg="#bdc3c7", width=4).pack(side="right")
 
-    def _browse(self, var, types):
+    def _browse_file(self, var, types):
         f = filedialog.askopenfilename(filetypes=[("Fichier", types)])
         if f: var.set(f)
+
+    def _browse_folder(self, var):
+        d = filedialog.askdirectory()
+        if d: var.set(d)
 
     def log(self, msg):
         self.log_area.config(state='normal')
@@ -173,7 +180,7 @@ class AutoCutApp:
 
     def start_thread(self):
         if not self.video_path.get() or not self.csv_path.get():
-            messagebox.showwarning("Info", "Sélectionnez les fichiers d'abord.")
+            messagebox.showwarning("Info", "Sélectionnez au moins la vidéo et le CSV.")
             return
         threading.Thread(target=self.run_process, daemon=True).start()
 
@@ -187,9 +194,27 @@ class AutoCutApp:
             video = self.video_path.get()
             csv = self.csv_path.get()
             padding = self.padding_var.get()
-
-            self.log("🚀 Lecture du CSV (Mode Tags)...")
             
+            # Gestion du dossier de sortie
+            custom_out = self.output_folder.get().strip()
+            if custom_out:
+                out_folder = custom_out
+            else:
+                out_folder = os.path.join(os.path.dirname(video), "Rushes_AutoCut_Exports")
+            
+            if not os.path.exists(out_folder):
+                os.makedirs(out_folder)
+
+            # Gestion du préfixe
+            raw_prefix = self.prefix_var.get().strip()
+            safe_prefix = AutoCutLogic.sanitize_filename(raw_prefix)
+            # Ajoute un underscore si un préfixe existe
+            prefix_str = f"{safe_prefix}_" if safe_prefix else ""
+
+            self.log(f"🚀 Dossier cible : {out_folder}")
+            self.log(f"🏷️ Préfixe : {safe_prefix if safe_prefix else '(Aucun)'}")
+
+            # LECTURE CSV
             try:
                 df = pd.read_csv(csv, sep=';', encoding='utf-8-sig')
                 if len(df.columns) < 2: df = pd.read_csv(csv, sep=None, engine='python', encoding='utf-8-sig')
@@ -204,29 +229,25 @@ class AutoCutApp:
             if not all([col_sel, col_start, col_end]):
                 raise ValueError("Colonnes Start/End/Selection introuvables.")
 
-            # --- NOUVELLE LOGIQUE PAR TAG ---
+            # TRAITEMENT
             blocks = AutoCutLogic.extract_blocks_by_tag(df, col_sel, col_start, col_end)
-            
-            self.log(f"✅ {len(blocks)} clips identifiés par changement de nom.")
-
-            out_folder = os.path.join(os.path.dirname(video), "Rushes_AutoCut_Tags")
-            if not os.path.exists(out_folder): os.makedirs(out_folder)
+            self.log(f"✅ {len(blocks)} clips identifiés.")
 
             for i, (start, end, tag_name) in enumerate(blocks):
-                # Padding appliqué
                 final_start = max(0, start - padding)
                 final_end = end + padding
                 duration = final_end - final_start
                 
-                # Nommage intelligent : clip_001_PRES.mp4
+                # Construction du nom de fichier : PREFIX_clip_001_TAG.mp4
                 safe_tag = AutoCutLogic.sanitize_filename(tag_name)
-                out_name = os.path.join(out_folder, f"clip_{i+1:03d}_{safe_tag}.mp4")
+                filename = f"{prefix_str}clip_{i+1:03d}_{safe_tag}.mp4"
+                out_path = os.path.join(out_folder, filename)
                 
-                self.log(f"✂️ [{tag_name}] : {final_start:.2f}s -> {final_end:.2f}s")
+                self.log(f"✂️ {filename} ({final_start:.2f}s -> {final_end:.2f}s)")
                 
                 cmd = [
                     "ffmpeg", "-ss", str(final_start), "-i", video, "-t", str(duration),
-                    "-c", "copy", "-map", "0", "-y", "-avoid_negative_ts", "1", "-loglevel", "error", out_name
+                    "-c", "copy", "-map", "0", "-y", "-avoid_negative_ts", "1", "-loglevel", "error", out_path
                 ]
                 
                 startupinfo = None
@@ -238,7 +259,7 @@ class AutoCutApp:
                 if res.returncode != 0: self.log(f"⚠️ Erreur FFmpeg : {res.stderr}")
 
             self.log("🎉 Terminé !")
-            messagebox.showinfo("Succès", f"{len(blocks)} clips créés avec succès.")
+            messagebox.showinfo("Succès", f"{len(blocks)} clips exportés dans :\n{out_folder}")
 
         except Exception as e:
             self.log(f"❌ Erreur : {e}")
