@@ -27,9 +27,13 @@ Ayez votre fichier source prêt (ex: `Interview.mp4`).
 
 ### Étape 2 : Le Fichier CSV (Subtitle Edit)
 1. Ouvrez votre vidéo dans **Subtitle Edit** (ou autre logiciel générant des timecodes).
-2. Créez des sous-titres pour transcrire ou noter les passages.
-3. Exportez en **CSV** (`Fichier > Exporter > Format Texte > CSV`).
-   - Assurez-vous d'avoir les colonnes : `Start time`, `End time`, `Text`.
+2. Exportez en **CSV** via `Fichier > Exporter > Format Texte > CSV`.
+   - **Configuration Recommandée** :
+     ![Export Subtitle Edit](subtitle_edit_export_csv.png)
+   - Vérifiez le format : `HH:MM:SS,ms` ou `MM:SS,ms`.
+
+> [!TIP]
+> Un fichier exemple **`Template_Derush.csv`** est fourni dans le dossier `docs/` pour vous aider à démarrer.
 
 ### Étape 3 : La Sélection par TAG (Nouveau v7)
 1. Ouvrez le fichier CSV exporté dans **Excel**.
