@@ -5,155 +5,165 @@ import subprocess
 import os
 import threading
 import sys
+import re
 
 # --- PARAMÈTRES PAR DÉFAUT ---
-DEFAULT_GAP_TOLERANCE = 2.0  # Fusionne les clips si l'écart est < 2 sec
-DEFAULT_PADDING = 1.5        # Ajoute 1.5 sec avant et après
+DEFAULT_PADDING = 1.5  # Ajoute 1.5 sec avant et après
 
 class AutoCutLogic:
-    """Gère toute la logique métier (Parsing, Calculs, FFmpeg)"""
+    """Gère toute la logique métier"""
     
     @staticmethod
     def timecode_to_seconds(tc_str):
-        """
-        Convertit les timecodes en secondes.
-        Gère deux formats :
-        1. HH:MM:SS,ms (Format standard Subtitle Edit)
-        2. MM:SS,ms    (Format tronqué par Excel)
-        """
+        """Convertit les timecodes (HH:MM:SS,ms ou MM:SS,ms) en secondes"""
         try:
-            # Nettoyage : remplace virgule par point et enlève les espaces
             tc_str = str(tc_str).replace(',', '.').strip()
             parts = tc_str.split(':')
             
-            if len(parts) == 3:
-                # Format HH:MM:SS (ex: 00:01:12.500)
-                h = int(parts[0])
-                m = int(parts[1])
-                s = float(parts[2])
-                return h * 3600 + m * 60 + s
+            h, m, s = 0, 0, 0.0
             
-            elif len(parts) == 2:
-                # Format MM:SS (ex: 01:12.5 issu d'Excel)
-                # On suppose que ce sont des Minutes:Secondes
-                h = 0
-                m = int(parts[0])
-                s = float(parts[1])
-                return h * 3600 + m * 60 + s
-            
+            if len(parts) == 3:   # HH:MM:SS
+                h, m, s = int(parts[0]), int(parts[1]), float(parts[2])
+            elif len(parts) == 2: # MM:SS (Excel)
+                m, s = int(parts[0]), float(parts[1])
+            elif len(parts) == 1: # SS
+                s = float(parts[0])
             else:
-                # Format inconnu
                 return -1.0
-                
-        except Exception as e:
-            # En cas d'erreur de conversion (ex: texte vide ou invalide)
+            return h * 3600 + m * 60 + s
+        except:
             return -1.0
 
     @staticmethod
-    def merge_intervals(df, col_start, col_end, gap_tolerance):
-        """Fusionne les segments proches pour créer des séquences fluides"""
-        intervals = []
+    def sanitize_filename(name):
+        """Nettoie le tag pour qu'il soit un nom de fichier valide"""
+        # Garde seulement lettres, chiffres, tirets et underscores
+        return re.sub(r'[^a-zA-Z0-9_\-]', '_', str(name))
+
+    @staticmethod
+    def extract_blocks_by_tag(df, col_sel, col_start, col_end):
+        """
+        LOGIQUE "TAG-SENSITIVE" :
+        - Groupe les lignes tant que le texte dans 'Selection' est IDENTIQUE.
+        - Si le texte change (ex: de 'Intro' à 'Partie1'), on coupe.
+        - Si le texte devient vide, on arrête le clip.
+        """
+        blocks = []
         
-        # Extraction des temps bruts
-        for _, row in df.iterrows():
-            s = AutoCutLogic.timecode_to_seconds(row[col_start])
-            e = AutoCutLogic.timecode_to_seconds(row[col_end])
+        current_tag = None
+        current_start = None
+        current_end = None
+        
+        for index, row in df.iterrows():
+            # Récupération du tag (ex: "PRES", "INT")
+            val = row[col_sel]
             
-            # On ne garde que si la durée est positive et le temps valide
-            if s >= 0 and e > s:
-                intervals.append((s, e))
-        
-        if not intervals:
-            return []
+            # Est-ce une ligne valide ? (Non vide)
+            has_content = pd.notna(val) and str(val).strip() != ""
+            
+            if has_content:
+                tag = str(val).strip() # Le nom du tag actuel
+                t_start = AutoCutLogic.timecode_to_seconds(row[col_start])
+                t_end = AutoCutLogic.timecode_to_seconds(row[col_end])
+                
+                if t_start < 0 or t_end < 0: continue # Skip erreurs
 
-        # Tri chronologique (important si le CSV a été mélangé)
-        intervals.sort(key=lambda x: x[0])
-
-        # Algorithme de fusion
-        merged = []
-        curr_start, curr_end = intervals[0]
-
-        for next_start, next_end in intervals[1:]:
-            # Si le début du prochain est <= fin du courant + tolérance
-            if next_start <= curr_end + gap_tolerance:
-                curr_end = max(curr_end, next_end) # On étend la fin
+                if current_tag is None:
+                    # DÉBUT d'un nouveau bloc (on venait du vide)
+                    current_tag = tag
+                    current_start = t_start
+                    current_end = t_end
+                
+                elif tag == current_tag:
+                    # MÊME TAG : On prolonge le clip actuel
+                    current_end = max(current_end, t_end)
+                
+                else:
+                    # CHANGEMENT DE TAG (ex: on passe de "PRES" à "INT")
+                    # 1. On sauvegarde le clip précédent
+                    blocks.append((current_start, current_end, current_tag))
+                    
+                    # 2. On démarre le nouveau clip immédiatement
+                    current_tag = tag
+                    current_start = t_start
+                    current_end = t_end
+            
             else:
-                # Sinon on valide le clip courant et on passe au suivant
-                merged.append((curr_start, curr_end))
-                curr_start, curr_end = next_start, next_end
+                # LIGNE VIDE : Fin du clip en cours (s'il y en avait un)
+                if current_tag is not None:
+                    blocks.append((current_start, current_end, current_tag))
+                    current_tag = None
+                    current_start = None
+                    current_end = None
         
-        # Ajouter le dernier clip
-        merged.append((curr_start, curr_end))
-        return merged
+        # Enregistrement du dernier bloc si le fichier finit sur une sélection
+        if current_tag is not None:
+            blocks.append((current_start, current_end, current_tag))
+            
+        return blocks
 
 class AutoCutApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("AutoCut Pro - Compatible Excel")
-        self.root.geometry("650x650")
+        self.root.title("AutoCut v7 - Mode Identifiant")
+        self.root.geometry("650x600")
         self.root.resizable(False, False)
-        
-        # Style basique
-        self.bg_color = "#f5f5f5"
+        self.bg_color = "#f0f2f5"
         self.root.configure(bg=self.bg_color)
         
-        # Variables
         self.video_path = tk.StringVar()
         self.csv_path = tk.StringVar()
         self.padding_var = tk.DoubleVar(value=DEFAULT_PADDING)
-        self.gap_var = tk.DoubleVar(value=DEFAULT_GAP_TOLERANCE)
 
-        self._setup_ui()
+        self._build_interface()
 
-    def _setup_ui(self):
-        # Titre
-        tk.Label(self.root, text="AutoCut : Dérushage Automatique", font=("Segoe UI", 16, "bold"), bg=self.bg_color).pack(pady=15)
+    def _build_interface(self):
+        # Header
+        header = tk.Frame(self.root, bg="#8e44ad", height=80)
+        header.pack(fill="x")
+        tk.Label(header, text="AutoCut Pro : Par Identifiant", font=("Arial", 18, "bold"), fg="white", bg="#8e44ad").pack(pady=20)
 
-        # Section 1 : Fichiers
-        frame_files = tk.LabelFrame(self.root, text="Sources", font=("Segoe UI", 10, "bold"), bg=self.bg_color, padx=10, pady=10)
-        frame_files.pack(fill="x", padx=20, pady=5)
-        
-        self._create_file_input(frame_files, "Vidéo Source :", self.video_path, "*.mp4 *.mov *.mkv *.mxf")
-        self._create_file_input(frame_files, "CSV Annoté :", self.csv_path, "*.csv")
+        main_frame = tk.Frame(self.root, bg=self.bg_color, padx=20, pady=20)
+        main_frame.pack(fill="both", expand=True)
 
-        # Section 2 : Réglages
-        frame_params = tk.LabelFrame(self.root, text="Paramètres de Montage", font=("Segoe UI", 10, "bold"), bg=self.bg_color, padx=10, pady=10)
-        frame_params.pack(fill="x", padx=20, pady=10)
+        # 1. Sources
+        self._create_section(main_frame, "1. Fichiers Sources")
+        self._create_file_input(main_frame, "Vidéo :", self.video_path, "*.mp4 *.mov *.mkv")
+        self._create_file_input(main_frame, "CSV Excel :", self.csv_path, "*.csv")
 
-        # Padding
-        f_pad = tk.Frame(frame_params, bg=self.bg_color)
+        # 2. Réglages
+        self._create_section(main_frame, "2. Réglages")
+        f_pad = tk.Frame(main_frame, bg=self.bg_color)
         f_pad.pack(fill="x", pady=5)
-        tk.Label(f_pad, text="Padding (Poignées en sec) :", width=25, anchor="w", bg=self.bg_color).pack(side="left")
-        tk.Spinbox(f_pad, from_=0.0, to=10.0, increment=0.1, textvariable=self.padding_var, width=8).pack(side="left")
-        tk.Label(f_pad, text="(Ajouté avant et après)", fg="gray", bg=self.bg_color).pack(side="left", padx=10)
+        tk.Label(f_pad, text="Padding (Poignées) :", width=18, anchor="w", bg=self.bg_color).pack(side="left")
+        tk.Spinbox(f_pad, from_=0.0, to=10.0, increment=0.1, textvariable=self.padding_var, width=6).pack(side="left")
+        tk.Label(f_pad, text="sec (avant/après)", fg="gray", bg=self.bg_color).pack(side="left", padx=10)
+        
+        tk.Label(main_frame, text="ℹ️ Une coupe sera créée à chaque changement de nom dans la colonne Selection.", 
+                 fg="#7f8c8d", bg=self.bg_color, font=("Arial", 9, "italic")).pack(pady=5)
 
-        # Gap Tolerance
-        f_gap = tk.Frame(frame_params, bg=self.bg_color)
-        f_gap.pack(fill="x", pady=5)
-        tk.Label(f_gap, text="Tolérance de Fusion (sec) :", width=25, anchor="w", bg=self.bg_color).pack(side="left")
-        tk.Spinbox(f_gap, from_=0.0, to=30.0, increment=0.5, textvariable=self.gap_var, width=8).pack(side="left")
-        tk.Label(f_gap, text="(Fusionne les trous < X sec)", fg="gray", bg=self.bg_color).pack(side="left", padx=10)
+        # 3. Action
+        self.btn_run = tk.Button(main_frame, text="LANCER LE DÉCOUPAGE", bg="#27ae60", fg="white", 
+                        font=("Arial", 12, "bold"), height=2, command=self.start_thread)
+        self.btn_run.pack(fill="x", pady=20)
 
-        # Bouton Action
-        self.btn_run = tk.Button(self.root, text="LANCER LE DÉCOUPAGE", bg="#007ACC", fg="white", 
-                                 font=("Segoe UI", 11, "bold"), height=2, command=self.start_thread)
-        self.btn_run.pack(pady=15, fill="x", padx=40)
+        # 4. Logs
+        self.log_area = scrolledtext.ScrolledText(main_frame, height=10, state='disabled', font=("Consolas", 9))
+        self.log_area.pack(fill="both", expand=True)
 
-        # Console Logs
-        tk.Label(self.root, text="Journal d'exécution :", bg=self.bg_color, anchor="w").pack(fill="x", padx=20)
-        self.log_area = scrolledtext.ScrolledText(self.root, height=12, state='disabled', font=("Consolas", 9))
-        self.log_area.pack(fill="both", expand=True, padx=20, pady=(0, 20))
+    def _create_section(self, parent, title):
+        tk.Label(parent, text=title, font=("Arial", 11, "bold"), fg="#2c3e50", bg=self.bg_color, anchor="w").pack(fill="x", pady=(5, 2))
 
-    def _create_file_input(self, parent, label_text, var, file_types):
-        f = tk.Frame(parent, bg=self.bg_color)
-        f.pack(fill="x", pady=2)
-        tk.Label(f, text=label_text, width=20, anchor="w", bg=self.bg_color).pack(side="left")
-        tk.Entry(f, textvariable=var).pack(side="left", fill="x", expand=True, padx=5)
-        tk.Button(f, text="...", width=3, command=lambda: self._browse(var, file_types)).pack(side="right")
+    def _create_file_input(self, parent, label, var, types):
+        f = tk.Frame(parent, bg="white", borderwidth=1, relief="solid")
+        f.pack(fill="x", pady=3)
+        tk.Label(f, text=label, width=12, anchor="e", bg="#ecf0f1").pack(side="left", fill="y")
+        tk.Entry(f, textvariable=var, relief="flat").pack(side="left", fill="x", expand=True, padx=5)
+        tk.Button(f, text="📂", command=lambda: self._browse(var, types), relief="flat", bg="#bdc3c7", width=3).pack(side="right")
 
     def _browse(self, var, types):
-        path = filedialog.askopenfilename(filetypes=[("Fichiers", types)])
-        if path: var.set(path)
+        f = filedialog.askopenfilename(filetypes=[("Fichier", types)])
+        if f: var.set(f)
 
     def log(self, msg):
         self.log_area.config(state='normal')
@@ -163,108 +173,79 @@ class AutoCutApp:
 
     def start_thread(self):
         if not self.video_path.get() or not self.csv_path.get():
-            messagebox.showwarning("Erreur", "Veuillez sélectionner la vidéo et le CSV.")
+            messagebox.showwarning("Info", "Sélectionnez les fichiers d'abord.")
             return
-        
-        self.btn_run.config(state='disabled', text="Traitement en cours...")
+        threading.Thread(target=self.run_process, daemon=True).start()
+
+    def run_process(self):
+        self.btn_run.config(state='disabled', text="Traitement...", bg="#7f8c8d")
         self.log_area.config(state='normal')
         self.log_area.delete(1.0, tk.END)
         self.log_area.config(state='disabled')
         
-        threading.Thread(target=self.run_process).start()
-
-    def run_process(self):
-        video = self.video_path.get()
-        csv = self.csv_path.get()
-        padding = self.padding_var.get()
-        gap = self.gap_var.get()
-        
         try:
-            self.log("📂 Lecture du fichier CSV...")
+            video = self.video_path.get()
+            csv = self.csv_path.get()
+            padding = self.padding_var.get()
+
+            self.log("🚀 Lecture du CSV (Mode Tags)...")
             
-            # --- LECTURE ROBUSTE DU CSV ---
-            # 1. On essaie avec point-virgule (format attendu)
             try:
                 df = pd.read_csv(csv, sep=';', encoding='utf-8-sig')
-                # Si ça a échoué à séparer les colonnes (1 seule colonne détectée), on force une erreur
-                if len(df.columns) < 2: raise ValueError("Separateur incorrect")
+                if len(df.columns) < 2: df = pd.read_csv(csv, sep=None, engine='python', encoding='utf-8-sig')
             except:
-                # 2. Si échec, on laisse Python deviner (utile pour les virgules)
-                self.log("ℹ️ Tentative de détection automatique du séparateur...")
-                df = pd.read_csv(csv, sep=None, engine='python', encoding='utf-8-sig')
+                raise ValueError("Impossible de lire le CSV.")
 
-            # Nettoyage des noms de colonnes
             df.columns = df.columns.str.strip()
-            
-            # Recherche des colonnes
-            col_sel = next((c for c in df.columns if "selection" in c.lower() or "sélection" in c.lower()), None)
+            col_sel = next((c for c in df.columns if "sel" in c.lower()), None)
             col_start = next((c for c in df.columns if "start" in c.lower()), None)
             col_end = next((c for c in df.columns if "end" in c.lower()), None)
 
             if not all([col_sel, col_start, col_end]):
-                raise ValueError(f"Colonnes introuvables.\nRequis: 'Start', 'End', 'Selection'.\nTrouvé: {list(df.columns)}")
+                raise ValueError("Colonnes Start/End/Selection introuvables.")
 
-            # Filtrage des lignes (on garde tout ce qui n'est pas vide)
-            raw_clips = df[df[col_sel].notna()]
+            # --- NOUVELLE LOGIQUE PAR TAG ---
+            blocks = AutoCutLogic.extract_blocks_by_tag(df, col_sel, col_start, col_end)
             
-            if raw_clips.empty:
-                raise ValueError("Aucune ligne n'est sélectionnée dans la colonne 'Selection'.")
+            self.log(f"✅ {len(blocks)} clips identifiés par changement de nom.")
 
-            self.log(f"✅ {len(raw_clips)} segments sélectionnés (Codes: {raw_clips[col_sel].unique()})")
-            
-            # FUSION
-            sequences = AutoCutLogic.merge_intervals(raw_clips, col_start, col_end, gap)
-            self.log(f"🎬 Fusion terminée : {len(sequences)} clips à exporter.")
-            
-            # Dossier de sortie
-            out_folder = os.path.join(os.path.dirname(video), "Rushes_AutoCut")
-            if not os.path.exists(out_folder):
-                os.makedirs(out_folder)
-            
-            # EXPORT
-            for i, (start, end) in enumerate(sequences):
-                # Padding et Sécurité
+            out_folder = os.path.join(os.path.dirname(video), "Rushes_AutoCut_Tags")
+            if not os.path.exists(out_folder): os.makedirs(out_folder)
+
+            for i, (start, end, tag_name) in enumerate(blocks):
+                # Padding appliqué
                 final_start = max(0, start - padding)
                 final_end = end + padding
                 duration = final_end - final_start
                 
-                out_name = os.path.join(out_folder, f"clip_{i+1:03d}.mp4")
+                # Nommage intelligent : clip_001_PRES.mp4
+                safe_tag = AutoCutLogic.sanitize_filename(tag_name)
+                out_name = os.path.join(out_folder, f"clip_{i+1:03d}_{safe_tag}.mp4")
                 
-                self.log(f"⏳ Export clip {i+1} : {final_start:.2f}s -> {final_end:.2f}s")
+                self.log(f"✂️ [{tag_name}] : {final_start:.2f}s -> {final_end:.2f}s")
                 
-                # Commande FFmpeg COPY
                 cmd = [
-                    "ffmpeg", "-ss", str(final_start), 
-                    "-i", video,
-                    "-t", str(duration),
-                    "-c", "copy", "-map", "0",
-                    "-y", "-avoid_negative_ts", "1", "-loglevel", "error",
-                    out_name
+                    "ffmpeg", "-ss", str(final_start), "-i", video, "-t", str(duration),
+                    "-c", "copy", "-map", "0", "-y", "-avoid_negative_ts", "1", "-loglevel", "error", out_name
                 ]
                 
-                # Gestion fenêtre cachée Windows
                 startupinfo = None
                 if os.name == 'nt':
                     startupinfo = subprocess.STARTUPINFO()
                     startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-
-                res = subprocess.run(cmd, capture_output=True, text=True, startupinfo=startupinfo)
                 
-                if res.returncode != 0:
-                    self.log(f"❌ Erreur FFmpeg : {res.stderr}")
+                res = subprocess.run(cmd, capture_output=True, text=True, startupinfo=startupinfo)
+                if res.returncode != 0: self.log(f"⚠️ Erreur FFmpeg : {res.stderr}")
 
-            self.log("----------------------------------")
-            self.log(f"🎉 TERMINÉ ! Dossier : {out_folder}")
-            messagebox.showinfo("Succès", "Dérushage terminé avec succès !")
+            self.log("🎉 Terminé !")
+            messagebox.showinfo("Succès", f"{len(blocks)} clips créés avec succès.")
 
         except Exception as e:
-            self.log(f"⛔ ERREUR : {str(e)}")
-            messagebox.showerror("Erreur", str(e))
-        
+            self.log(f"❌ Erreur : {e}")
         finally:
-            self.btn_run.config(state='normal', text="LANCER LE DÉCOUPAGE")
+            self.btn_run.config(state='normal', text="LANCER LE DÉCOUPAGE", bg="#27ae60")
 
 if __name__ == "__main__":
     root = tk.Tk()
-    app = AutoCutApp(root)
+    AutoCutApp(root)
     root.mainloop()

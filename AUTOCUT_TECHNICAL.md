@@ -19,29 +19,32 @@ Contient les algorithmes purs ("Business Logic"), méthodes statiques sans état
 
 - **`timecode_to_seconds(tc_str)`** :
   - Convertit les timestamps `HH:MM:SS,ms` (format Subtitle Edit) en secondes (`float`).
+  - **Nouveau** : Supporte le format partiel `MM:SS,ms` souvent généré par Excel (interprété comme 00:MM:SS).
   - Gère les séparateurs virgule/point.
   - Retourne `-1.0` en cas d'erreur.
 
-- **`merge_intervals(df, col_start, col_end, gap_tolerance)`** :
-  - **Algorithme "Smart Merge"** :
-    1. Convertit les temps de début/fin en secondes.
-    2. Trie les segments par ordre chronologique.
-    3. Itère sur les segments : si `Début_Suivant <= Fin_Courante + Tolérance`, les segments sont fusionnés (extension de `Fin_Courante`).
-    4. Sinon, le segment courant est archivé et une nouvelle séquence commence.
-  - Permet d'éviter la fragmentation des fichiers en "bouchant les trous" de silence inférieurs à la tolérance.
+- **`extract_blocks_by_tag(df, col_sel, col_start, col_end)`** :
+  - **Algorithme "Tag-Sensitive" (v7)** :
+    - Remplace l'ancienne logique de fusion par tolérance.
+    - **Principe** : Groupe les lignes consécutives tant que le contenu de la colonne `Selection` est **identique**.
+    - **Découpage** : Une nouvelle séquence est créée dès que :
+      1. Le texte de la sélection change (ex: de "Intro" à "Interview").
+      2. Une ligne non sélectionnée (ou vide) apparaît entre deux blocs.
+  - Retourne une liste de tuples `(Start, End, Tag)`.
 
 ### 2.3 Classe `AutoCutApp`
 Gère l'interface graphique Tkinter et l'orchestration des processus.
 
 - **Workflow** :
   1. **Sélection** : L'utilisateur choisit Vidéo + CSV.
-  2. **Paramétrage** : Padding (marges) et Gap Tolerance (fusion).
-  3. **Threading** : Le traitement est lancé dans un thread séparé (`run_process`) pour ne pas geler l'UI.
-  4. **Traitement (`run_process`)** :
-     - **Lecture CSV** : Tentative multimodale d'encodage (`utf-8-sig`, `cp1252`, `latin-1`) pour supporter les exports Excel Windows/Mac.
-     - **Filtrage** : Sélection des lignes où la colonne `Selection` n'est pas vide.
-     - **Calcul** : Appel à `AutoCutLogic.merge_intervals`.
-     - **Export FFmpeg** : Boucle sur les séquences calculées.
+  2. **Paramétrage** : Padding uniquement (la tolérance de fusion a été supprimée au profit de la logique par Tag).
+  3. **Threading** : Le traitement est lancé dans un thread daemon pour garder l'interface réactive.
+
+- **Sortie et Nommage** :
+  - Crée un dossier `Rushes_AutoCut_Tags`.
+  - Nomme les fichiers selon le pattern : `clip_{Index}_{TagSanitized}.mp4`.
+    - `TagSanitized` : Le texte de la colonne sélection, nettoyé (uniquement alphanumérique).
+    - Exemple : `clip_001_Intro.mp4`, `clip_002_Interview_Paul.mp4`.
 
 ### 2.4 Commandes FFmpeg
 L'export utilise le mode "Stream Copy" pour une rapidité maximale et aucune perte de qualité.

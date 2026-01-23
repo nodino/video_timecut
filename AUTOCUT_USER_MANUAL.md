@@ -31,33 +31,35 @@ Ayez votre fichier source prêt (ex: `Interview.mp4`).
 3. Exportez en **CSV** (`Fichier > Exporter > Format Texte > CSV`).
    - Assurez-vous d'avoir les colonnes : `Start time`, `End time`, `Text`.
 
-### Étape 3 : La Sélection (L'étape Clé !)
-1. Ouvrez le fichier CSV exporté dans **Excel** (ou un éditeur de texte).
-2. Ajoutez une colonne nommée **`Selection`** (ou `sélection`).
-3. Pour chaque ligne que vous voulez garder, mettez un caractère quelconque dans cette colonne (ex: `x`, `oui`, `ok`).
-   - **Important** : Si vous laissez la case vide, le passage sera ignoré.
-4. Enregistrez le fichier (format CSV).
+### Étape 3 : La Sélection par TAG (Nouveau v7)
+1. Ouvrez le fichier CSV exporté dans **Excel**.
+2. Dans la colonne **`Selection`**, écrivez un **Identifiant** pour les passages à garder.
+   - Exemple : Écrivez `Intro` sur toutes les lignes de l'introduction.
+   - Écrivez `Partie1` sur les lignes suivantes.
+3. **Important** :
+   - Tant que le mot est le même (ex: `Intro`), AutoCut crée **UN SEUL** fichier vidéo continu.
+   - Dès que le mot change (ou s'arrête), AutoCut coupe et crée un nouveau fichier.
+   - *Astuce : Cela vous permet de nommer automatiquement vos rushes !*
 
 ## 4. Utilisation du Logiciel
 
 ### Interface
 1. **Sources** :
-   - **Vidéo Source** : Sélectionnez votre fichier vidéo (`.mp4`, `.mov`, etc.).
-   - **CSV** : Sélectionnez votre fichier CSV annoté avec la colonne `Selection`.
+   - Sélectionnez votre Vidéo et votre CSV.
 
-2. **Paramètres de Montage** :
-   - **Padding (Poignées)** : Temps ajouté (en secondes) *avant* et *après* chaque coupe.
-     - *Conseil : 1.5s est un bon standard pour avoir de la marge au montage.*
-   - **Tolérance de Fusion** : C'est la magie d'AutoCut.
-     - Si deux passages sélectionnés sont espacés de moins de X secondes (ex: 2.0s), ils seront **fusionnés** en un seul clip.
-     - *Avantage : Évite de créer 50 petits fichiers pour une phrase hachée.*
+2. **Paramètres** :
+   - **Padding** : Ajoute un peu de temps (ex: 1.5 sec) avant et après chaque coupe pour éviter de couper la parole trop sec.
+   - *(Note : La "Tolérance de Fusion" a disparu, remplacée par la logique intelligente des Noms)*.
 
 3. **Lancer** :
    - Cliquez sur **LANCER LE DÉCOUPAGE**.
-   - Suivez la progression dans le journal en bas.
 
 ### Résultat
-Un dossier `Rushes_AutoCut` est créé à côté de votre vidéo. Il contient tous vos clips (ex: `clip_001.mp4`, `clip_002.mp4`...), prêts à être importés dans votre logiciel de montage (Premiere, DaVinci, Final Cut...).
+Un dossier `Rushes_AutoCut_Tags` est créé.
+Vos fichiers sont nommés explicitement :
+- `clip_001_Intro.mp4`
+- `clip_002_Partie1.mp4`
+... Plus besoin de chercher quoi correspond à quoi !
 
 ## 5. Résolution des Problèmes
 
