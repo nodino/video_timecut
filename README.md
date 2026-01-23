@@ -4,11 +4,14 @@ Made by A.Mansat with Chat GPT 4.0</br>
 
 # Features</br>
 ✅ **Automatic FPS Detection** - Detects video framerate automatically using FFprobe</br>
+✅ **Transcription Converter** - Convert subtitle text files (.txt) to compatible CSV format</br>
+✅ **Smart Concatenation** - Merge multiple segments with the same ID into a single clip</br>
+✅ **Auto-Merge CSV** - Automatically flatten multi-segment timestamps on import</br>
 ✅ **Extended Timecode Support** - Supports both MM:SS:FF and HH:MM:SS:FF formats</br>
 ✅ **FFmpeg Validation** - Checks for FFmpeg/FFprobe at startup</br>
 ✅ **Enhanced Error Handling** - Displays FFmpeg errors in the log for debugging</br>
 ✅ **Flexible Output** - Multiple video formats (MP4, AVI, MOV, MKV)</br>
-✅ **Optional Padding** - Add 1 second before/after each clip</br>
+✅ **Variable Padding** - Adjustable padding (0-5s) before/after each clip</br>
 
 # Requirements</br>
 - Python 3.x (standard library only, no pip packages required)</br>

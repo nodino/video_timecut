@@ -28,6 +28,12 @@ python cut_process_V4.py
 - Cliquez sur "🎬 DÉCOUPER LES VIDÉOS" ou utilisez `Ctrl+Enter`
 - Suivez la progression dans le journal
 
+### 4. Convertisseur Transcription (Nouveau)
+- Cliquez sur l'icône **📄** dans l'en-tête
+- Sélectionnez un fichier de sous-titres (`.txt`)
+- Le logiciel convertit automatiquement en CSV
+- **Fusion Auto** : Propose de fusionner les segments par ID pour simplifier le montage
+
 ## 🎹 Raccourcis Clavier
 
 | Raccourci | Action |
@@ -35,24 +41,28 @@ python cut_process_V4.py
 | `Ctrl+O` | Ouvrir vidéo |
 | `Ctrl+C` | Ouvrir CSV |
 | `Ctrl+S` | Choisir dossier |
-| `Ctrl+Enter` | Lancer découpage |
+| `F1` | Aide |
+| `F11` | Plein écran |
 
-## 📄 Format CSV
+## 📄 Format CSV Avancé
 
 ```csv
-id;start_time;end_time
-clip1;0:53:43;1:16:10
-clip2;1:19:40;1:44:10
-clip3;01:00:05:30;01:00:15:45
+id;start_time;end_time;text
+clip1;00:00:02:06;00:00:04:04;Texte du sous-titre...
+clip1;00:00:04:05;00:00:08:00;Suite du même clip...
 ```
 
-**Formats supportés** :
+**Fonctionnalités avancées :**
+- **Fusion ID** : Plusieurs lignes avec le même ID seront concaténées en un seul fichier vidéo final.
+- **Ignore ID** : Les lignes avec un ID vide sont ignorées lors de l'export.
+
+**Formats timecode supportés** :
 - `MM:SS:FF` - Minutes:Secondes:Frames
 - `HH:MM:SS:FF` - Heures:Minutes:Secondes:Frames
 
 ## 💡 Astuces
 
-- Survolez les champs pour voir des infobulles explicatives
-- Le FPS est détecté automatiquement depuis la vidéo
+- **Padding variable** : Réglez de 0 à 5 secondes de marge
+- **Mode Fusion** : Utilisez le convertisseur pour générer un CSV fusionné (une ligne par ID)
 - Les erreurs FFmpeg sont affichées dans le journal
 - La progression est affichée en temps réel

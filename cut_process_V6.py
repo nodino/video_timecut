@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 import webbrowser
 from datetime import datetime
-from convert_txt_to_csv import convert_subtitles_to_csv
+from convert_txt_to_csv import convert_subtitles_to_csv, merge_existing_csv
 
 # ============================================================================
 # HELPER FUNCTIONS
@@ -751,6 +751,15 @@ class VideoTimecutApp:
             filetypes=[("Fichiers CSV", "*.csv"), ("Tous les fichiers", "*.*")]
         )
         if path:
+            # Auto-merge si c'est un fichier brut non fusionné
+            if path.endswith("_formatted.csv"):
+                if messagebox.askyesno("Fusion automatique", "Ce fichier semble être un export brut.\nVoulez-vous fusionner les timecodes par ID ?"):
+                    merged_path = merge_existing_csv(path)
+                    if merged_path and os.path.exists(merged_path):
+                        self.csv_path_var.set(merged_path)
+                        self.load_csv_display(merged_path)
+                        return
+                        
             self.csv_path_var.set(path)
             self.load_csv_display(path)
     
@@ -793,7 +802,7 @@ class VideoTimecutApp:
             self.output_dir_var.set(path)
     
     def cut_videos(self):
-        """Lance le processus de découpe."""
+        """Lance le processus de découpe avec regroupement par ID."""
         csv_path = self.csv_path_var.get()
         video_path = self.video_path_var.get()
         output_dir = self.output_dir_var.get()
@@ -811,69 +820,145 @@ class VideoTimecutApp:
             return
         
         os.makedirs(output_dir, exist_ok=True)
+        temp_dir = os.path.join(output_dir, "temp_segments")
         
         try:
+            # 1. Lire et regrouper par ID
+            clips_by_id = {}
             with open(csv_path, newline='', encoding='utf-8') as csvfile:
                 reader = list(csv.DictReader(csvfile, delimiter=';'))
-                total = len(reader)
-                self.progress_bar["maximum"] = total
-                self.progress_bar["value"] = 0
+                for row in reader:
+                    clip_id = row['id'].strip()
+                    if not clip_id:
+                        continue
+                    if clip_id not in clips_by_id:
+                        clips_by_id[clip_id] = []
+                    clips_by_id[clip_id].append(row)
+            
+            total_operations = sum(len(segments) for segments in clips_by_id.values()) + len(clips_by_id)
+            self.progress_bar["maximum"] = total_operations
+            current_progress = 0
+            
+            success_count = 0
+            error_count = 0
+            
+            os.makedirs(temp_dir, exist_ok=True)
+            
+            # 2. Traiter chaque ID
+            for clip_id, segments in clips_by_id.items():
+                segment_files = []
                 
-                success_count = 0
-                error_count = 0
-                
-                for i, row in enumerate(reader):
-                    clip_id = row['id']
-                    start_time = row['start_time']
-                    end_time = row['end_time']
-                    
+                # Découper chaque segment
+                for i, segment in enumerate(segments):
                     try:
+                        start_time = segment['start_time']
+                        end_time = segment['end_time']
+                        
                         start_seconds = time_to_seconds(start_time, fps)
                         end_seconds = time_to_seconds(end_time, fps)
-                    except ValueError as e:
+                        
+                        if padding > 0:
+                            start_seconds = max(0, start_seconds - padding)
+                            end_seconds += padding
+                        
+                        duration = end_seconds - start_seconds
+                        if duration <= 0:
+                            error_count += 1
+                            continue
+                        
+                        # Nom temporaire unique
+                        temp_name = f"{clip_id}_seg{i}.mp4"
+                        temp_path = os.path.join(temp_dir, temp_name)
+                        
+                        cmd = [
+                            'ffmpeg', '-y',
+                            '-ss', str(start_seconds),
+                            '-i', video_path,
+                            '-t', str(duration),
+                            '-c:v', 'libx264',
+                            '-preset', 'veryfast',
+                            '-crf', '23',
+                            '-c:a', 'aac',
+                            temp_path
+                        ]
+                        
+                        subprocess.run(cmd, capture_output=True, check=True)
+                        segment_files.append(temp_path)
+                        
+                    except Exception as e:
+                        print(f"Erreur segment {clip_id}: {e}")
                         error_count += 1
-                        continue
                     
-                    if padding > 0:
-                        start_seconds = max(0, start_seconds - padding)
-                        end_seconds += padding
-                    
-                    duration = end_seconds - start_seconds
-                    if duration <= 0:
-                        error_count += 1
-                        continue
-                    
-                    filename = f"{prefix}{clip_id}.mp4"
-                    output_file = os.path.join(output_dir, filename)
-                    
-                    cmd = [
-                        'ffmpeg', '-y',
-                        '-ss', str(start_seconds),
-                        '-i', video_path,
-                        '-t', str(duration),
-                        '-c:v', 'libx264',
-                        '-preset', 'veryfast',
-                        '-crf', '23',
-                        '-c:a', 'aac',
-                        output_file
-                    ]
-                    
-                    try:
-                        subprocess.run(cmd, capture_output=True, text=True, check=True)
-                        success_count += 1
-                    except subprocess.CalledProcessError:
-                        error_count += 1
-                        continue
-                    
-                    self.progress_bar["value"] = i + 1
-                    percentage = int((i + 1) / total * 100)
-                    self.progress_label.config(text=f"{i+1}/{total} clips ({percentage}%)")
-                    self.root.update()
+                    current_progress += 1
+                    self.update_progress(current_progress, total_operations, f"Découpe {clip_id} ({i+1}/{len(segments)})")
                 
-                messagebox.showinfo("Succès", f"✅ {success_count} clips créés\n❌ {error_count} erreurs")
-        
+                # Concaténer si segments valides
+                if segment_files:
+                    final_name = f"{prefix}{clip_id}.mp4"
+                    final_path = os.path.join(output_dir, final_name)
+                    
+                    if len(segment_files) == 1:
+                        # Juste déplacer si un seul segment
+                        shutil.move(segment_files[0], final_path)
+                        success_count += 1
+                    else:
+                        # Concaténer
+                        if self.concat_videos(segment_files, final_path, temp_dir):
+                            success_count += 1
+                        else:
+                            error_count += 1
+                
+                current_progress += 1
+                self.update_progress(current_progress, total_operations, f"Finalisation {clip_id}")
+
+            # Nettoyage
+            try:
+                shutil.rmtree(temp_dir)
+            except:
+                pass
+                
+            messagebox.showinfo("Succès", f"✅ {success_count} clips finaux créés\n❌ {error_count} erreurs segments")
+            self.progress_label.config(text="Terminé")
+            self.progress_bar["value"] = 0
+            
         except Exception as e:
             messagebox.showerror("Erreur", str(e))
+            # Tenter nettoyage même en cas d'erreur
+            if os.path.exists(temp_dir):
+                shutil.rmtree(temp_dir)
+
+    def concat_videos(self, video_files, output_path, temp_dir):
+        """Concatène une liste de fichiers vidéo mp4."""
+        try:
+            # Créer fichier liste pour ffmpeg
+            list_path = os.path.join(temp_dir, "concat_list.txt")
+            with open(list_path, 'w', encoding='utf-8') as f:
+                for video in video_files:
+                    # Windows path escape
+                    safe_path = video.replace('\\', '/').replace("'", "'\\''")
+                    f.write(f"file '{safe_path}'\n")
+            
+            cmd = [
+                'ffmpeg', '-y',
+                '-f', 'concat',
+                '-safe', '0',
+                '-i', list_path,
+                '-c', 'copy',
+                output_path
+            ]
+            
+            subprocess.run(cmd, capture_output=True, check=True)
+            return True
+        except Exception as e:
+            print(f"Erreur concaténation: {e}")
+            return False
+
+    def update_progress(self, current, total, message):
+        """Met à jour la barre de progression."""
+        percentage = int(current / total * 100)
+        self.progress_bar["value"] = current
+        self.progress_label.config(text=f"{message} ({percentage}%)")
+        self.root.update()
     
     def toggle_fullscreen(self):
         """Toggle fullscreen."""
@@ -1014,7 +1099,7 @@ clip5;2:40:00;2:55:18
                 dirname = os.path.dirname(input_path)
                 basename = os.path.basename(input_path)
                 name_without_ext = os.path.splitext(basename)[0]
-                output_path = os.path.join(dirname, f"{name_without_ext}_formatted.csv")
+                output_path = os.path.join(dirname, f"{name_without_ext}_formatted_merged.csv")
                 
                 if messagebox.askyesno("Succès", f"Fichier créé :\n{output_path}\n\nVoulez-vous le charger maintenant ?"):
                     self.csv_path_var.set(output_path)
