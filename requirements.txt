@@ -1,0 +1,11 @@
+# Video Timecut - Requirements
+# No external Python packages required (uses standard library only)
+# 
+# External dependencies:
+# - FFmpeg (must be installed and available in PATH)
+# - FFprobe (usually comes with FFmpeg)
+#
+# To install FFmpeg:
+# Windows: Download from https://ffmpeg.org/download.html
+# Linux: sudo apt-get install ffmpeg
+# macOS: brew install ffmpeg
