@@ -13,3 +13,6 @@
 # Windows: Download from https://ffmpeg.org/download.html
 # Linux: sudo apt-get install ffmpeg
 # macOS: brew install ffmpeg
+
+pandas
+openpyxl
