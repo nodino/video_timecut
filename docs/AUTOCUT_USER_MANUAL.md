@@ -12,6 +12,7 @@
    Ouvrez un terminal dans le dossier du projet et lancez :
    ```bash
    pip install -r requirements.txt
+   # Note : Installe pandas, openpyxl et fpdf (pour les rapports PDF)
    ```
 
 ### Lancement
@@ -43,6 +44,7 @@ Ayez votre fichier source prêt (ex: `Interview.mp4`).
 3. **Important** :
    - Tant que le mot est le même (ex: `Intro`), AutoCut crée **UN SEUL** fichier vidéo continu.
    - Dès que le mot change (ou s'arrête), AutoCut coupe et crée un nouveau fichier.
+   - **Smart Merge (Intelligent)** : Si deux passages ont le **MÊME** tag et sont séparés de **moins de 2 secondes** (gap), AutoCut les fusionne automatiquement pour éviter une micro-coupure désagréable.
    - *Astuce : Cela vous permet de nommer automatiquement vos rushes !*
 
 ## 4. Utilisation du Logiciel
@@ -57,6 +59,7 @@ Ayez votre fichier source prêt (ex: `Interview.mp4`).
      - Résultat : `MonProjet_clip_001_Intro.mp4`.
 
 3. **Réglages** :
+   - **FFmpeg** : Par défaut "ffmpeg" (système). Cliquez sur "Chercher FFmpeg" si vous voulez utiliser un exécutable spécifique (`ffmpeg.exe`).
    - **Padding** : Ajoute un peu de temps (ex: 1.5 sec) avant et après chaque coupe.
 
 3. **Lancer** :
@@ -67,7 +70,10 @@ Un dossier `Rushes_AutoCut_Tags` est créé.
 Vos fichiers sont nommés explicitement :
 - `clip_001_Intro.mp4`
 - `clip_002_Partie1.mp4`
+- `clip_002_Partie1.mp4`
 ... Plus besoin de chercher quoi correspond à quoi !
+
+Un fichier **`rapport_derushage.pdf`** est également généré. Il contient la liste de tous les clips, leurs timecodes originaux et durées, ainsi que la date de création.
 
 ## 5. Résolution des Problèmes
 

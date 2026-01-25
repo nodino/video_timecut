@@ -19,6 +19,16 @@ class AutoCutLogic:
     """Gère toute la logique métier"""
     
     @staticmethod
+    def seconds_to_timecode(seconds):
+        """Convertit des secondes en HH:MM:SS,mmm"""
+        if seconds < 0: return "00:00:00,000"
+        hours = int(seconds // 3600)
+        remainder = seconds % 3600
+        minutes = int(remainder // 60)
+        secs = remainder % 60
+        return f"{hours:02d}:{minutes:02d}:{secs:06.3f}".replace('.', ',')
+
+    @staticmethod
     def timecode_to_seconds(tc_str):
         """Convertit les timecodes (HH:MM:SS,ms ou MM:SS,ms) en secondes"""
         try:
@@ -319,16 +329,20 @@ class AutoCutApp:
                     # En-têtes
                     pdf.cell(80, 8, "Fichier", 1)
                     pdf.cell(40, 8, "Tag", 1)
-                    pdf.cell(30, 8, "Durée (s)", 1)
-                    pdf.cell(40, 8, "TC Org (s)", 1)
+                    pdf.cell(35, 8, "Durée", 1)
+                    pdf.cell(55, 8, "TC Original", 1)
                     pdf.ln()
                     
                     pdf.set_font("Arial", size=10)
                     for info in report_data:
-                        pdf.cell(80, 8, info['file'], 1)
-                        pdf.cell(40, 8, info['tag'], 1)
-                        pdf.cell(30, 8, f"{info['duration']:.2f}", 1)
-                        pdf.cell(40, 8, f"{info['start_org']:.1f}-{info['end_org']:.1f}", 1)
+                        start_str = AutoCutLogic.seconds_to_timecode(info['start_org'])
+                        end_str = AutoCutLogic.seconds_to_timecode(info['end_org'])
+                        dur_str = AutoCutLogic.seconds_to_timecode(info['duration'])
+                        
+                        pdf.cell(70, 8, info['file'], 1) # Réduit un peu pour faire place
+                        pdf.cell(30, 8, info['tag'], 1)
+                        pdf.cell(35, 8, dur_str, 1)
+                        pdf.cell(55, 8, f"{start_str} > {end_str}", 1)
                         pdf.ln()
 
                     report_path = os.path.join(out_folder, "rapport_derushage.pdf")

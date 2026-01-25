@@ -10,7 +10,8 @@ Le script `autocut.py` est structuré en deux classes principales séparant la l
 - **Standard Library** : `tkinter` (GUI), `subprocess` (Appels système), `os`, `sys`, `threading` (Non-blocking UI).
 - **Externes** :
   - `pandas` : Lecture robuste des CSV et manipulation de données.
-  - `openpyxl` : (Dépendance indirecte potentielle pour formats Excel, bien que CSV soit utilisé).
+  - `openpyxl` : (Dépendance indirecte potentielle pour formats Excel).
+  - `fpdf` : Génération du rapport PDF.
 - **Système** :
   - `FFmpeg` : Doit être installé et accessible dans le PATH pour le traitement vidéo.
 
@@ -29,7 +30,8 @@ Contient les algorithmes purs ("Business Logic"), méthodes statiques sans état
     - **Principe** : Groupe les lignes consécutives tant que le contenu de la colonne `Selection` est **identique**.
     - **Découpage** : Une nouvelle séquence est créée dès que :
       1. Le texte de la sélection change (ex: de "Intro" à "Interview").
-      2. Une ligne non sélectionnée (ou vide) apparaît entre deux blocs.
+      2. Une ligne non sélectionnée apparaît, **ET** l'écart temporel (gap) avec le bloc suivant est **> 2.0 secondes**.
+    - **Smart Merge** : Si le tag est identique et le gap ≤ 2.0s, le bloc courant est étendu (le "trou" est inclus dans le clip).
   - Retourne une liste de tuples `(Start, End, Tag)`.
 
 ### 2.3 Classe `AutoCutApp`
@@ -45,9 +47,10 @@ Gère l'interface graphique Tkinter et l'orchestration des processus.
   - **Nommage** : `[Préfixe_]clip_{Index}_{TagSanitized}.mp4`.
     - `Préfixe` : Optionnel, défini dans l'UI.
     - `TagSanitized` : Nettoyé (alphanumérique).
+  - **Rapport** : Génération d'un PDF via `FPDF` listant les métadonnées de chaque clip (Nom, Tag, Timecode original, Durée).
 
 ### 2.4 Commandes FFmpeg
-L'export utilise le mode "Stream Copy" pour une rapidité maximale et aucune perte de qualité.
+L'export utilise le mode "Stream Copy". Le chemin de l'exécutable est dynamique (`self.ffmpeg_path_var`).
 ```bash
 ffmpeg -ss [start] -i [input] -t [duration] -c copy -map 0 -y -avoid_negative_ts 1 [output]
 ```

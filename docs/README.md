@@ -7,10 +7,11 @@ It automatically cuts video clips based on tags added to a "Selection" column in
 
 ## 🚀 Features
 
-- **Tag-Sensitive Cutting**: Groups consecutive lines with the same tag into a single clip.
-- **Auto-Naming**: Output files are named after the tag (e.g., `clip_001_Intro.mp4`, `clip_002_Interview.mp4`).
+- **Tag-Sensitive & Smart Merge**: Groups consecutive lines with the same tag. Merges close segments (gap ≤ 2s) to avoid micro-cuts.
+- **Auto-Naming**: Output files are named after the tag (e.g., `clip_001_Intro.mp4`).
+- **PDF Report**: Generates a detailed PDF report (`rapport_derushage.pdf`) with per-clip stats and creation date.
 - **Excel Compatible**: Supports `.csv` exports from Excel (ANSI/UTF-8) and `MM:SS` timecodes.
-- **Lossless**: Uses FFmpeg Stream Copy for instant rendering with no quality loss.
+- **Lossless**: Uses FFmpeg Stream Copy. Use system default FFmpeg or select your own executable.
 
 ## 📚 Documentation
 
@@ -20,8 +21,8 @@ It automatically cuts video clips based on tags added to a "Selection" column in
 ## 📦 Requirements
 
 - Python 3.x
-- FFmpeg (in PATH)
-- `pip install -r requirements.txt` (pandas, openpyxl)
+- FFmpeg (in PATH) OR standalone `ffmpeg.exe` file.
+- `pip install -r requirements.txt` (pandas, openpyxl, fpdf)
 
 ## 🏃 Usage
 
