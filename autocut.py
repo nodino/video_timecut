@@ -138,7 +138,11 @@ class AutoCutApp:
         # HEADER
         header_frame = ctk.CTkFrame(main_frame, fg_color="#1f6aa5", corner_radius=0, height=80)
         header_frame.pack(fill="x")
-        ctk.CTkLabel(header_frame, text="AutoCut Pro", font=("Roboto", 24, "bold"), text_color="white").pack(pady=20)
+        ctk.CTkLabel(header_frame, text="AutoCut Pro", font=("Roboto", 24, "bold"), text_color="white").pack(side="left", padx=20)
+        
+        # Bouton Documentation (Header)
+        ctk.CTkButton(header_frame, text="📘 Aide", width=80, fg_color="transparent", border_width=1, border_color="white", 
+                      text_color="white", command=self._open_docs).pack(side="right", padx=20)
 
         # CONTAINER PAD
         params_frame = ctk.CTkFrame(main_frame, fg_color="transparent")
@@ -223,6 +227,38 @@ class AutoCutApp:
     def _browse_ffmpeg(self):
         f = filedialog.askopenfilename(filetypes=[("Exécutable", "*.exe"), ("Tous", "*.*")])
         if f: self.ffmpeg_path_var.set(f)
+
+    def _open_docs(self):
+        """Ouvre le manuel utilisateur dans une fenêtre interne"""
+        try:
+            base_dir = os.path.dirname(os.path.abspath(__file__))
+            doc_path = os.path.join(base_dir, "docs", "AUTOCUT_USER_MANUAL.md")
+            
+            if not os.path.exists(doc_path):
+                messagebox.showerror("Erreur", "Documentation introuvable.")
+                return
+
+            # Création fenêtre
+            doc_window = ctk.CTkToplevel(self.root)
+            doc_window.title("Aide - AutoCut")
+            doc_window.geometry("800x600")
+            
+            # Zone de texte
+            textbox = ctk.CTkTextbox(doc_window, font=("Consolas", 12))
+            textbox.pack(fill="both", expand=True, padx=10, pady=10)
+            
+            # Lecture et insertion
+            with open(doc_path, "r", encoding="utf-8") as f:
+                content = f.read()
+                
+            textbox.insert("0.0", content)
+            textbox.configure(state="disabled") # Lecture seule
+            
+            # Focus
+            doc_window.focus()
+            
+        except Exception as e:
+            messagebox.showerror("Erreur", f"Impossible d'ouvrir la doc : {e}")
 
     def log(self, msg):
         self.log_area.configure(state="normal")
