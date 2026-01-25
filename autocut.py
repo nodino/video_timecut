@@ -127,7 +127,6 @@ class AutoCutApp:
         self.prefix_var = ctk.StringVar()
         self.ffmpeg_path_var = ctk.StringVar(value="ffmpeg")
         self.padding_var = ctk.DoubleVar(value=DEFAULT_PADDING)
-        self.smart_merge_var = ctk.BooleanVar(value=True)
 
         self._build_interface()
 
@@ -175,10 +174,6 @@ class AutoCutApp:
         f_opts = ctk.CTkFrame(params_frame, fg_color="transparent")
         f_opts.pack(fill="x", pady=10)
         
-        # Switch merge
-        self.switch_merge = ctk.CTkSwitch(f_opts, text="Smart Auto-Merge (< 2s)", variable=self.smart_merge_var, progress_color="#2ecc71")
-        self.switch_merge.pack(side="left")
-
         # Padding (Spinbox like - Using Entry for simplicity in CTk or simple layout)
         # CustomTkinter doesn't have a Spinbox (v5), so we use a styled Entry + Label
         ctk.CTkLabel(f_opts, text="Padding:", width=60, anchor="e").pack(side="left", padx=(20, 5))
@@ -252,7 +247,6 @@ class AutoCutApp:
             video = self.video_path.get()
             csv = self.csv_path.get()
             padding = self.padding_var.get()
-            smart_merge = self.smart_merge_var.get()
             
             # Gestion du dossier de sortie
             custom_out = self.output_folder.get().strip()
@@ -272,7 +266,7 @@ class AutoCutApp:
 
             self.log(f"🚀 Dossier cible : {out_folder}")
             self.log(f"🏷️ Préfixe : {safe_prefix if safe_prefix else '(Aucun)'}")
-            self.log(f"🔗 Smart Auto-Merge : {'ACTIVÉ' if smart_merge else 'DÉSACTIVÉ'}")
+            self.log(f"🔗 Smart Auto-Merge : ACTIVÉ")
 
             # LECTURE CSV
             try:
@@ -290,7 +284,7 @@ class AutoCutApp:
                 raise ValueError("Colonnes Start/End/Selection introuvables.")
 
             # TRAITEMENT
-            blocks = AutoCutLogic.extract_blocks_by_tag(df, col_sel, col_start, col_end, smart_merge=smart_merge)
+            blocks = AutoCutLogic.extract_blocks_by_tag(df, col_sel, col_start, col_end, smart_merge=True)
             self.log(f"✅ {len(blocks)} clips identifiés.")
             
             report_data = [] # Pour le rapport
