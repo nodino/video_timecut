@@ -310,27 +310,33 @@ class AutoCutApp:
                     }
                     report_data.append(block_info)
 
-            # GÉNÉRATION RAPPORT PDF
+            # GÉNÉRATION RAPPORT PDF (PAYSAGE)
             if FPDF:
                 try:
-                    pdf = FPDF()
+                    pdf = FPDF(orientation='L', unit='mm', format='A4')
                     pdf.add_page()
                     pdf.set_font("Arial", size=12)
                     
                     pdf.set_font("Arial", 'B', 16)
-                    pdf.cell(200, 10, txt="Rapport de Dérushage AutoCut", ln=1, align='C')
+                    pdf.cell(275, 10, txt="Rapport de Dérushage AutoCut", ln=1, align='C')
                     
                     pdf.set_font("Arial", size=10)
                     date_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                    pdf.cell(200, 10, txt=f"Généré le : {date_str}", ln=1, align='C')
+                    pdf.cell(275, 10, txt=f"Généré le : {date_str}", ln=1, align='C')
                     pdf.ln(10)
+                    
+                    # Largeurs des colonnes (Total ~277mm pour A4 Paysage)
+                    col_file = 120
+                    col_tag = 50
+                    col_dur = 35
+                    col_tc = 70
                     
                     pdf.set_font("Arial", 'B', 10)
                     # En-têtes
-                    pdf.cell(80, 8, "Fichier", 1)
-                    pdf.cell(40, 8, "Tag", 1)
-                    pdf.cell(35, 8, "Durée", 1)
-                    pdf.cell(55, 8, "TC Original", 1)
+                    pdf.cell(col_file, 8, "Fichier", 1)
+                    pdf.cell(col_tag, 8, "Tag", 1)
+                    pdf.cell(col_dur, 8, "Durée", 1)
+                    pdf.cell(col_tc, 8, "TC Original", 1)
                     pdf.ln()
                     
                     pdf.set_font("Arial", size=10)
@@ -339,19 +345,42 @@ class AutoCutApp:
                         end_str = AutoCutLogic.seconds_to_timecode(info['end_org'])
                         dur_str = AutoCutLogic.seconds_to_timecode(info['duration'])
                         
-                        pdf.cell(70, 8, info['file'], 1) # Réduit un peu pour faire place
-                        pdf.cell(30, 8, info['tag'], 1)
-                        pdf.cell(35, 8, dur_str, 1)
-                        pdf.cell(55, 8, f"{start_str} > {end_str}", 1)
+                        # Tronquer le nom de fichier si trop long pour éviter de casser la mise en page
+                        filename_display = (info['file'][:55] + '...') if len(info['file']) > 58 else info['file']
+                        
+                        pdf.cell(col_file, 8, filename_display, 1)
+                        pdf.cell(col_tag, 8, info['tag'], 1)
+                        pdf.cell(col_dur, 8, dur_str, 1)
+                        pdf.cell(col_tc, 8, f"{start_str} > {end_str}", 1)
                         pdf.ln()
 
-                    report_path = os.path.join(out_folder, "rapport_derushage.pdf")
-                    pdf.output(report_path)
-                    self.log(f"📄 Rapport PDF généré : {report_path}")
+                    report_path_pdf = os.path.join(out_folder, "rapport_derushage.pdf")
+                    pdf.output(report_path_pdf)
+                    self.log(f"📄 Rapport PDF généré : {report_path_pdf}")
                 except Exception as e_pdf:
                     self.log(f"⚠️ Erreur PDF : {e_pdf}")
             else:
                 self.log("⚠️ FPDF non installé, pas de rapport PDF (pip install fpdf).")
+
+            # GÉNÉRATION RAPPORT EXCEL
+            try:
+                # Préparation des données formatées
+                excel_data = []
+                for info in report_data:
+                     excel_data.append({
+                        "Fichier": info['file'],
+                        "Tag": info['tag'],
+                        "Durée": AutoCutLogic.seconds_to_timecode(info['duration']),
+                        "Début Original": AutoCutLogic.seconds_to_timecode(info['start_org']),
+                        "Fin Original": AutoCutLogic.seconds_to_timecode(info['end_org'])
+                     })
+                
+                df_report = pd.DataFrame(excel_data)
+                report_path_xlsx = os.path.join(out_folder, "rapport_derushage.xlsx")
+                df_report.to_excel(report_path_xlsx, index=False)
+                self.log(f"📊 Rapport Excel généré : {report_path_xlsx}")
+            except Exception as e_xlsx:
+                 self.log(f"⚠️ Erreur Excel : {e_xlsx}")
 
             self.log("🎉 Terminé !")
             messagebox.showinfo("Succès", f"{len(blocks)} clips exportés dans :\n{out_folder}")
