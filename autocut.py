@@ -118,7 +118,7 @@ class AutoCutApp:
         self.root = root
         self.root.title("AutoCut v9 - CustomTkinter Edition")
         self.root.geometry("700x850")
-        self.root.resizable(False, False)
+        self.root.resizable(True, True)
         
         # Variables
         self.video_path = ctk.StringVar()
