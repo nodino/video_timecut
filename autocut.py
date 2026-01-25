@@ -6,6 +6,11 @@ import os
 import threading
 import sys
 import re
+import datetime
+try:
+    from fpdf import FPDF
+except ImportError:
+    FPDF = None
 
 # --- PARAMÈTRES PAR DÉFAUT ---
 DEFAULT_PADDING = 1.5  # Ajoute 1.5 sec avant et après
@@ -44,8 +49,9 @@ class AutoCutLogic:
     @staticmethod
     def extract_blocks_by_tag(df, col_sel, col_start, col_end):
         """
-        LOGIQUE "TAG-SENSITIVE" :
+        LOGIQUE "TAG-SENSITIVE" + "SMART MERGE" :
         Groupe les lignes tant que le texte dans 'Selection' est IDENTIQUE.
+        Fusionne les blocs si le gap est <= 2 secondes.
         """
         blocks = []
         current_tag = None
@@ -68,7 +74,14 @@ class AutoCutLogic:
                     current_start = t_start
                     current_end = t_end
                 elif tag == current_tag:
-                    current_end = max(current_end, t_end)
+                    # SMART MERGE : Si le gap est <= 2s, on fusionne
+                    if (t_start - current_end) <= 2.0:
+                        current_end = max(current_end, t_end)
+                    else:
+                        # Gap trop grand, on ferme le bloc précédent et on en ouvre un nouveau
+                        blocks.append((current_start, current_end, current_tag))
+                        current_start = t_start
+                        current_end = t_end
                 else:
                     blocks.append((current_start, current_end, current_tag))
                     current_tag = tag
@@ -100,6 +113,7 @@ class AutoCutApp:
         self.csv_path = tk.StringVar()
         self.output_folder = tk.StringVar() # Nouvelle variable dossier
         self.prefix_var = tk.StringVar()    # Nouvelle variable préfixe
+        self.ffmpeg_path_var = tk.StringVar(value="ffmpeg") # Chemin FFmpeg manuel
         self.padding_var = tk.DoubleVar(value=DEFAULT_PADDING)
 
         self._build_interface()
@@ -135,6 +149,13 @@ class AutoCutApp:
 
         # 3. RÉGLAGES
         self._create_section(main_frame, "3. Réglages Techniques")
+        
+        # FFmpeg manuel
+        f_ffmpeg = tk.Frame(main_frame, bg=self.bg_color)
+        f_ffmpeg.pack(fill="x", pady=2)
+        tk.Button(f_ffmpeg, text="Chercher FFmpeg", command=self._browse_ffmpeg, bg="#e0e0e0").pack(side="left", padx=(0, 10))
+        tk.Entry(f_ffmpeg, textvariable=self.ffmpeg_path_var, width=40).pack(side="left")
+
         f_pad = tk.Frame(main_frame, bg=self.bg_color)
         f_pad.pack(fill="x", pady=5)
         tk.Label(f_pad, text="Padding (Poignées) :", width=18, anchor="w", bg=self.bg_color, font=("Arial", 10, "bold")).pack(side="left")
@@ -171,6 +192,10 @@ class AutoCutApp:
     def _browse_folder(self, var):
         d = filedialog.askdirectory()
         if d: var.set(d)
+
+    def _browse_ffmpeg(self):
+        f = filedialog.askopenfilename(filetypes=[("Exécutable", "*.exe"), ("Tous", "*.*")])
+        if f: self.ffmpeg_path_var.set(f)
 
     def log(self, msg):
         self.log_area.config(state='normal')
@@ -231,7 +256,9 @@ class AutoCutApp:
 
             # TRAITEMENT
             blocks = AutoCutLogic.extract_blocks_by_tag(df, col_sel, col_start, col_end)
-            self.log(f"✅ {len(blocks)} clips identifiés.")
+            self.log(f"✅ {len(blocks)} clips identifiés (Smart Merge activé).")
+            
+            report_data = [] # Pour le rapport
 
             for i, (start, end, tag_name) in enumerate(blocks):
                 final_start = max(0, start - padding)
@@ -245,8 +272,11 @@ class AutoCutApp:
                 
                 self.log(f"✂️ {filename} ({final_start:.2f}s -> {final_end:.2f}s)")
                 
+                # Exécutable FFmpeg choisi
+                ffmpeg_exe = self.ffmpeg_path_var.get()
+                
                 cmd = [
-                    "ffmpeg", "-ss", str(final_start), "-i", video, "-t", str(duration),
+                    ffmpeg_exe, "-ss", str(final_start), "-i", video, "-t", str(duration),
                     "-c", "copy", "-map", "0", "-y", "-avoid_negative_ts", "1", "-loglevel", "error", out_path
                 ]
                 
@@ -256,7 +286,58 @@ class AutoCutApp:
                     startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
                 
                 res = subprocess.run(cmd, capture_output=True, text=True, startupinfo=startupinfo)
-                if res.returncode != 0: self.log(f"⚠️ Erreur FFmpeg : {res.stderr}")
+                if res.returncode != 0: 
+                    self.log(f"⚠️ Erreur FFmpeg : {res.stderr}")
+                else:
+                    # Succès : on enregistre pour le rapport
+                    # On collecte : nom fichier, tag, TC in org, TC out org, durée
+                    block_info = {
+                        "file": filename,
+                        "tag": tag_name,
+                        "start_org": start,
+                        "end_org": end,
+                        "duration": duration
+                    }
+                    report_data.append(block_info)
+
+            # GÉNÉRATION RAPPORT PDF
+            if FPDF:
+                try:
+                    pdf = FPDF()
+                    pdf.add_page()
+                    pdf.set_font("Arial", size=12)
+                    
+                    pdf.set_font("Arial", 'B', 16)
+                    pdf.cell(200, 10, txt="Rapport de Dérushage AutoCut", ln=1, align='C')
+                    
+                    pdf.set_font("Arial", size=10)
+                    date_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    pdf.cell(200, 10, txt=f"Généré le : {date_str}", ln=1, align='C')
+                    pdf.ln(10)
+                    
+                    pdf.set_font("Arial", 'B', 10)
+                    # En-têtes
+                    pdf.cell(80, 8, "Fichier", 1)
+                    pdf.cell(40, 8, "Tag", 1)
+                    pdf.cell(30, 8, "Durée (s)", 1)
+                    pdf.cell(40, 8, "TC Org (s)", 1)
+                    pdf.ln()
+                    
+                    pdf.set_font("Arial", size=10)
+                    for info in report_data:
+                        pdf.cell(80, 8, info['file'], 1)
+                        pdf.cell(40, 8, info['tag'], 1)
+                        pdf.cell(30, 8, f"{info['duration']:.2f}", 1)
+                        pdf.cell(40, 8, f"{info['start_org']:.1f}-{info['end_org']:.1f}", 1)
+                        pdf.ln()
+
+                    report_path = os.path.join(out_folder, "rapport_derushage.pdf")
+                    pdf.output(report_path)
+                    self.log(f"📄 Rapport PDF généré : {report_path}")
+                except Exception as e_pdf:
+                    self.log(f"⚠️ Erreur PDF : {e_pdf}")
+            else:
+                self.log("⚠️ FPDF non installé, pas de rapport PDF (pip install fpdf).")
 
             self.log("🎉 Terminé !")
             messagebox.showinfo("Succès", f"{len(blocks)} clips exportés dans :\n{out_folder}")
