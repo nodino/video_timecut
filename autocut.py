@@ -61,7 +61,7 @@ class AutoCutLogic:
         return re.sub(r'[^a-zA-Z0-9_\-]', '_', str(name))
 
     @staticmethod
-    def extract_blocks_by_tag(df, col_sel, col_start, col_end, smart_merge=True):
+    def extract_blocks_by_tag(df, col_sel, col_start, col_end, smart_merge=True, ignore_gap=False):
         """
         LOGIQUE "TAG-SENSITIVE" + "SMART MERGE" (Optionnel) :
         Groupe les lignes tant que le texte dans 'Selection' est IDENTIQUE.
@@ -88,8 +88,8 @@ class AutoCutLogic:
                     current_start = t_start
                     current_end = t_end
                 elif tag == current_tag:
-                    # SMART MERGE : Si le gap est <= 2s, on fusionne
-                    if smart_merge and (t_start - current_end) <= 2.0:
+                    # SMART MERGE : Si le gap est <= 2s OU ignore_gap=True, on fusionne
+                    if smart_merge and (ignore_gap or (t_start - current_end) <= 2.0):
                         current_end = max(current_end, t_end)
                     else:
                         # Gap trop grand ou Smart Merge OFF, on ferme et on ouvre un nouveau
@@ -127,6 +127,7 @@ class AutoCutApp:
         self.prefix_var = ctk.StringVar()
         self.ffmpeg_path_var = ctk.StringVar(value="ffmpeg")
         self.padding_var = ctk.DoubleVar(value=DEFAULT_PADDING)
+        self.ignore_gap_var = ctk.BooleanVar(value=True) # Checkbox par défaut cochée
 
         self._build_interface()
 
@@ -185,6 +186,9 @@ class AutoCutApp:
         # To make it robust, we could add +/- buttons, but let's stick to Entry for now as directed "CTkEntry".
         ctk.CTkEntry(f_opts, textvariable=self.padding_var, width=60).pack(side="left")
         ctk.CTkLabel(f_opts, text="sec", text_color="gray").pack(side="left", padx=5)
+
+        # Force Merge Checkbox
+        ctk.CTkCheckBox(f_opts, text="Fusionner tout (Même Tag)", variable=self.ignore_gap_var).pack(side="right", padx=10)
 
         # 4. ACTION
         self.btn_run = ctk.CTkButton(params_frame, text="LANCER LE DÉCOUPAGE", fg_color="#27ae60", hover_color="#2ecc71", 
@@ -283,6 +287,7 @@ class AutoCutApp:
             video = self.video_path.get()
             csv = self.csv_path.get()
             padding = self.padding_var.get()
+            ignore_gap = self.ignore_gap_var.get()
             
             # Gestion du dossier de sortie
             custom_out = self.output_folder.get().strip()
@@ -302,14 +307,33 @@ class AutoCutApp:
 
             self.log(f"🚀 Dossier cible : {out_folder}")
             self.log(f"🏷️ Préfixe : {safe_prefix if safe_prefix else '(Aucun)'}")
-            self.log(f"🔗 Smart Auto-Merge : ACTIVÉ")
+            self.log(f"🔗 Smart Auto-Merge : {'FORCÉ (Gap illimité)' if ignore_gap else 'ACTIVÉ (Max 2s)'}")
 
             # LECTURE CSV
-            try:
-                df = pd.read_csv(csv, sep=';', encoding='utf-8-sig')
-                if len(df.columns) < 2: df = pd.read_csv(csv, sep=None, engine='python', encoding='utf-8-sig')
-            except:
-                raise ValueError("Impossible de lire le CSV.")
+            if not os.path.exists(csv):
+                raise FileNotFoundError(f"Le fichier CSV est introuvable : {csv}")
+
+            # Stratégie de lecture multi-encodage (pour gérer Excel FR/ANSI)
+            encodings_to_try = ['utf-8-sig', 'cp1252', 'latin-1']
+            df = None
+            last_err = None
+
+            for enc in encodings_to_try:
+                try:
+                    # On essaie d'abord avec point-virgule
+                    df = pd.read_csv(csv, sep=';', encoding=enc)
+                    if len(df.columns) < 2: 
+                        df = pd.read_csv(csv, sep=None, engine='python', encoding=enc)
+                    break # Succès !
+                except UnicodeDecodeError:
+                    continue # On tente l'encodage suivant
+                except Exception as e:
+                    last_err = e
+                    break 
+
+            if df is None:
+                err_msg = f"Erreur de lecture : {last_err}" if last_err else "Encodage non supporté (testés: UTF8, CP1252, Latin1)"
+                raise ValueError(f"Erreur technique lors de la lecture du CSV : {err_msg}")
 
             df.columns = df.columns.str.strip()
             col_sel = next((c for c in df.columns if "sel" in c.lower()), None)
@@ -317,10 +341,10 @@ class AutoCutApp:
             col_end = next((c for c in df.columns if "end" in c.lower()), None)
 
             if not all([col_sel, col_start, col_end]):
-                raise ValueError("Colonnes Start/End/Selection introuvables.")
+                raise ValueError(f"Colonnes Start/End/Selection introuvables. Colonnes détectées : {list(df.columns)}")
 
             # TRAITEMENT
-            blocks = AutoCutLogic.extract_blocks_by_tag(df, col_sel, col_start, col_end, smart_merge=True)
+            blocks = AutoCutLogic.extract_blocks_by_tag(df, col_sel, col_start, col_end, smart_merge=True, ignore_gap=ignore_gap)
             self.log(f"✅ {len(blocks)} clips identifiés.")
             
             report_data = [] # Pour le rapport
@@ -352,7 +376,7 @@ class AutoCutApp:
 
                 cmd = [
                     ffmpeg_exe, "-ss", str(final_start), "-i", video, "-t", str(duration),
-                    "-c", "copy", "-map", "0", "-y", "-avoid_negative_ts", "1", "-loglevel", "error", out_path
+                    "-c", "copy", "-map", "0:v", "-map", "0:a?", "-y", "-avoid_negative_ts", "1", "-loglevel", "error", out_path
                 ]
                 
                 startupinfo = None
